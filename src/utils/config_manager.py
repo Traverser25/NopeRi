@@ -34,7 +34,8 @@ DEFAULT_CONFIG: dict = {
         "resume_path":       "",   # absolute path to PDF; used by cron profile updater
     },
     "ai": {
-        "provider":          "openai",   # "openai" | "openrouter"
+        "provider":          "openai",   # "openai" | "openrouter" | "gemini" | "custom"
+        "base_url":          "",         # OpenAI-compatible base URL (used when provider is "custom")
         "model":             "gpt-4o-mini",
         "score_threshold":   50,
         "daily_apply_limit": 50,
@@ -242,6 +243,13 @@ class ConfigManager:
         if provider in ("gemini", "google"):
             # Google AI Studio's OpenAI-compatible endpoint
             return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        if provider == "custom":
+            base = (self.config["ai"].get("base_url") or "").strip().rstrip("/")
+            if not base:
+                raise ValueError("ai.base_url is required when ai.provider is 'custom'")
+            if base.endswith("/chat/completions"):
+                return base
+            return f"{base}/chat/completions"
         return "https://api.openai.com/v1/chat/completions"
 
     def get_ai_key(self) -> str:
@@ -250,6 +258,8 @@ class ConfigManager:
             return os.getenv("OPENROUTER_API_KEY", "")
         if provider in ("gemini", "google"):
             return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
+        if provider == "custom":
+            return os.getenv("CUSTOM_AI_API_KEY", "")
         return os.getenv("OPEN_API_KEY", "")
 
     def get_ai_headers(self) -> dict:

@@ -61,6 +61,33 @@ def test_other_providers_unchanged(tmp_path, monkeypatch):
     assert "api.openai.com" in cfg.get_ai_url()
 
 
+def test_custom_provider_routes_to_base_url(tmp_path, monkeypatch):
+    cfg = make_cfg(tmp_path, monkeypatch, ai={
+        "provider": "custom",
+        "base_url": "https://llm.example.com/v1",
+    })
+    monkeypatch.setenv("CUSTOM_AI_API_KEY", "c-key")
+    assert cfg.get_ai_url() == "https://llm.example.com/v1/chat/completions"
+    assert cfg.get_ai_key() == "c-key"
+    assert cfg.get_ai_headers()["Authorization"] == "Bearer c-key"
+
+
+def test_custom_provider_normalises_base_url(tmp_path, monkeypatch):
+    cfg = make_cfg(tmp_path, monkeypatch, ai={
+        "provider": "custom",
+        "base_url": "https://llm.example.com/v1/",
+    })
+    assert cfg.get_ai_url() == "https://llm.example.com/v1/chat/completions"
+    cfg._config["ai"]["base_url"] = "https://llm.example.com/v1/chat/completions"
+    assert cfg.get_ai_url() == "https://llm.example.com/v1/chat/completions"
+
+
+def test_custom_provider_requires_base_url(tmp_path, monkeypatch):
+    cfg = make_cfg(tmp_path, monkeypatch, ai={"provider": "custom", "base_url": ""})
+    with pytest.raises(ValueError):
+        cfg.get_ai_url()
+
+
 # ── Token expiry ─────────────────────────────────────────────────────────────
 
 def test_token_expiry_from_jwt():
