@@ -227,3 +227,39 @@ def test_failed_scoring_is_not_cached(pipeline, monkeypatch):
     assert len(calls) == JobFilterPipeline2.AI_ATTEMPTS
     assert out[0]["ai_score"] == 0
     assert "j1" not in pipeline.cache  # gets another chance next run
+
+
+# ── Questionnaire common Q&A when skip_ai is enabled ─────────────────────────
+
+def test_questionnaire_common_qa_used_when_skip_ai(tmp_path, monkeypatch):
+    from src.client.questionnaire_ai import QuestionnaireAI
+
+    cfg = make_cfg(
+        tmp_path, monkeypatch,
+        questionnaire={
+            "skip_ai": True,
+            "common_qa": [{"question": "node.js", "answer": "Yes"}],
+        },
+    )
+    monkeypatch.setenv("OPEN_API_KEY", "test-key")  # would enable AI if not skipped
+    qa = QuestionnaireAI(cfg, cache_path=tmp_path / "qa_cache.json")
+    called = []
+    monkeypatch.setattr(qa, "_ai_batch", lambda *a, **k: called.append(1) or {})
+
+    out = qa.answer([{
+        "questionId": "q1",
+        "questionName": "Do you have experience with Node.js?",
+        "questionType": "choice",
+        "answerOption": {"1": "Yes", "2": "No"},
+    }])
+    assert out == {"q1": ["1"]}
+    assert called == []  # skip_ai prevents AI calls but common_qa still resolves
+
+
+# ── Apply pacing ─────────────────────────────────────────────────────────────
+
+def test_apply_pause_uses_config_and_defaults(monkeypatch):
+    monkeypatch.setattr(apply_agent.random, "uniform", lambda a, b: b)
+    assert apply_agent._apply_pause({"apply": {"delay_seconds": 8, "jitter_seconds": 4}}) == 12
+    assert apply_agent._apply_pause({}) == 12
+    assert apply_agent._apply_pause({"apply": {"delay_seconds": 0, "jitter_seconds": 0}}) == 0
