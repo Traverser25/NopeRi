@@ -431,7 +431,7 @@ def run_agent(cfg: ConfigManager, db: AppliedJobsDB) -> dict:
         _print_pipeline_table(final_jobs)
     else:
         _section("AI filter skipped — no API key set")
-        print(f"  {Fore.YELLOW}Set OPENROUTER_API_KEY, OPEN_API_KEY or GEMINI_API_KEY in .env to enable scoring.{Style.RESET_ALL}")
+        print(f"  {Fore.YELLOW}Set OPENROUTER_API_KEY, OPEN_API_KEY, GEMINI_API_KEY or CUSTOM_AI_API_KEY in .env to enable scoring.{Style.RESET_ALL}")
         score_map = {}
         allow     = {j.job_id for j in jobs}
 

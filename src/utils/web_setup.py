@@ -645,9 +645,16 @@ input[type=range] { flex: 1; accent-color: var(--accent); height: 4px }
           <label class="radio-opt sel"><input type="radio" name="provider" value="openrouter" checked><div><span>OpenRouter</span><small>All models, one key</small></div></label>
           <label class="radio-opt"><input type="radio" name="provider" value="openai"><div><span>OpenAI direct</span><small>GPT-4o / mini</small></div></label>
           <label class="radio-opt"><input type="radio" name="provider" value="gemini"><div><span>Google Gemini</span><small>AI Studio key, free tier</small></div></label>
+          <label class="radio-opt"><input type="radio" name="provider" value="custom"><div><span>Custom (OpenAI-compatible)</span><small>Self-hosted endpoint / proxy</small></div></label>
         </div>
       </div>
-      <div class="field"><div class="label">Model</div><select id="model-select"></select></div>
+      <div class="field" id="model-select-field"><div class="label">Model</div><select id="model-select"></select></div>
+      <div class="field" id="model-custom-field" hidden><div class="label">Model</div><input type="text" id="custom-model" placeholder="model-name"></div>
+      <div class="field" id="base-url-field" hidden>
+        <div class="label">API Base URL</div>
+        <input type="text" id="base-url" placeholder="https://your-host/v1">
+        <div class="hint">OpenAI-compatible base URL &mdash; <code>/chat/completions</code> is appended if missing.</div>
+      </div>
       <div class="field">
         <div class="label" id="key-lbl">API Key &nbsp;<span style="font-weight:400;color:var(--fg-m)">(saved to .env &mdash; never to config.json)</span></div>
         <div class="badge" id="key-found-badge" hidden>
@@ -862,8 +869,10 @@ const MODELS = {
     {v:'gemini-2.5-flash-lite', l:'gemini-2.5-flash-lite (cheapest)'},
     {v:'gemini-2.5-pro',        l:'gemini-2.5-pro'},
   ],
+  custom: [],
 };
-const KEY_ENV = {openrouter: 'OPENROUTER_API_KEY', openai: 'OPEN_API_KEY', gemini: 'GEMINI_API_KEY'};
+const KEY_ENV = {openrouter: 'OPENROUTER_API_KEY', openai: 'OPEN_API_KEY', gemini: 'GEMINI_API_KEY', custom: 'CUSTOM_AI_API_KEY'};
+const PROV_LABEL = {openrouter: 'OpenRouter', openai: 'OpenAI', gemini: 'Gemini', custom: 'Custom'};
 
 // ── Navigation ──────────────────────────────────────────────────────────────
 function goTo(n) {
@@ -1113,14 +1122,19 @@ document.getElementById('s2-next').addEventListener('click', () => goTo(3));
 function reloadModels() {
   const prov = document.querySelector('input[name="provider"]:checked').value;
   const sel  = document.getElementById('model-select');
+  const isCustom = prov === 'custom';
+  document.getElementById('model-select-field').hidden = isCustom;
+  document.getElementById('model-custom-field').hidden = !isCustom;
+  document.getElementById('base-url-field').hidden     = !isCustom;
   sel.innerHTML = '';
-  MODELS[prov].forEach(m => {
+  (MODELS[prov] || []).forEach(m => {
     const o = document.createElement('option');
     o.value = m.v; o.textContent = m.l; sel.appendChild(o);
   });
   const envKey = KEY_ENV[prov];
   document.getElementById('key-lbl').innerHTML =
     'API Key &nbsp;<span style="font-weight:400;color:var(--fg-m)">(' + envKey + ' &mdash; saved to .env)</span>';
+  document.getElementById('api-key').placeholder = isCustom ? 'API key (if required)' : 'sk-or-…';
 }
 document.querySelectorAll('input[name="provider"]').forEach(r => r.addEventListener('change', reloadModels));
 document.getElementById('key-eye').addEventListener('click', () => {
@@ -1184,7 +1198,9 @@ function buildSummary() {
   const locs     = document.getElementById('locations').value.trim() || 'All India';
   const remote   = document.getElementById('apply-remote').checked ? 'Yes' : 'No';
   const provider = document.querySelector('input[name="provider"]:checked').value;
-  const model    = document.getElementById('model-select').value.split('/').pop();
+  const model    = provider === 'custom'
+    ? (document.getElementById('custom-model').value.trim() || '—')
+    : document.getElementById('model-select').value.split('/').pop();
   const hasKey   = !!document.getElementById('api-key').value.trim();
   const thr      = document.getElementById('score-thr').value;
   const limit    = document.getElementById('daily-limit').value;
@@ -1201,7 +1217,7 @@ function buildSummary() {
     ['Tech stack', stack.length > 46 ? stack.slice(0,44)+'…' : stack],
     ['Locations',  locs],
     ['Remote',     remote],
-    ['AI',         provider + ' / ' + model],
+    ['AI',         (PROV_LABEL[provider] || provider) + ' / ' + model],
     ['API key',    hasKey ? 'Set (saved to .env)' : 'Not set'],
     ['Min score',  thr + ' / 100'],
     ['Max applies',limit + ' per run'],
@@ -1223,7 +1239,10 @@ document.getElementById('btn-save').addEventListener('click', async () => {
   const role     = document.querySelector('input[name="role"]:checked').value;
   const locs     = document.getElementById('locations').value.split(',').map(s => s.trim()).filter(Boolean);
   const provider = document.querySelector('input[name="provider"]:checked').value;
-  const model    = document.getElementById('model-select').value;
+  const baseUrl  = document.getElementById('base-url').value.trim();
+  const model    = provider === 'custom'
+    ? document.getElementById('custom-model').value.trim()
+    : document.getElementById('model-select').value;
   const cronOn   = document.getElementById('cron-enable').checked;
   const cronTime = document.getElementById('cron-time').value || '08:00';
   const cronTz   = document.getElementById('cron-tz').value;
@@ -1232,6 +1251,12 @@ document.getElementById('btn-save').addEventListener('click', async () => {
   const apiKey   = document.getElementById('api-key').value.trim();
   const tgToken  = document.getElementById('tg-token').value.trim();
   const tgChat   = document.getElementById('tg-chat').value.trim();
+
+  if (provider === 'custom' && (!baseUrl || !model)) {
+    setMsg(msg, '&#x2715; Base URL and model are required for a custom provider.', 'err');
+    btn.disabled = false; btn.textContent = 'Save & Close';
+    return;
+  }
 
   const qMap = {
     backend:   [['Node.js backend developer','{l}'],['Python backend developer','{l}'],['Node.js Developer',''],['Python Developer','']],
@@ -1264,6 +1289,7 @@ document.getElementById('btn-save').addEventListener('click', async () => {
     },
     ai: {
       provider,
+      base_url: baseUrl,
       model,
       score_threshold:   parseInt(document.getElementById('score-thr').value),
       daily_apply_limit: parseInt(document.getElementById('daily-limit').value)||50,
@@ -1312,7 +1338,7 @@ fetch(API + '/api/config')
 
     // AI key already in .env → show badge, keep input but collapse it
     if (env.has_ai_key) {
-      const label = {openrouter: 'OpenRouter', openai: 'OpenAI', gemini: 'Gemini'}[env.ai_key_provider] || 'AI';
+      const label = PROV_LABEL[env.ai_key_provider] || 'AI';
       document.getElementById('key-found-text').textContent = label + ' key already set in .env';
       document.getElementById('key-found-badge').hidden = false;
     }
@@ -1356,6 +1382,10 @@ fetch(API + '/api/config')
       document.getElementById('thr-val').textContent = ai.score_threshold;
     }
     if (ai.daily_apply_limit) document.getElementById('daily-limit').value = ai.daily_apply_limit;
+    if (ai.base_url) document.getElementById('base-url').value = ai.base_url;
+    if (ai.provider === 'custom' && ai.model) {
+      document.getElementById('custom-model').value = ai.model;
+    }
     if (ai.model) {
       setTimeout(() => {
         const o = document.querySelector('#model-select option[value="'+ai.model+'"]');
@@ -1452,13 +1482,24 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:
             data = {}
 
-        has_or  = bool(os.getenv('OPENROUTER_API_KEY'))
-        has_oai = bool(os.getenv('OPEN_API_KEY'))
-        has_gem = bool(os.getenv('GEMINI_API_KEY') or os.getenv('GOOGLE_API_KEY'))
+        has_or     = bool(os.getenv('OPENROUTER_API_KEY'))
+        has_oai    = bool(os.getenv('OPEN_API_KEY'))
+        has_gem    = bool(os.getenv('GEMINI_API_KEY') or os.getenv('GOOGLE_API_KEY'))
+        has_custom = bool(os.getenv('CUSTOM_AI_API_KEY'))
+        if has_or:
+            ai_key_provider = 'openrouter'
+        elif has_oai:
+            ai_key_provider = 'openai'
+        elif has_gem:
+            ai_key_provider = 'gemini'
+        elif has_custom:
+            ai_key_provider = 'custom'
+        else:
+            ai_key_provider = ''
         data['_env'] = {
             'has_credentials': bool(os.getenv('NAUKRI_USERNAME')) and bool(os.getenv('PASSWORD')),
-            'has_ai_key':      has_or or has_oai or has_gem,
-            'ai_key_provider': 'openrouter' if has_or else ('openai' if has_oai else ('gemini' if has_gem else '')),
+            'has_ai_key':      has_or or has_oai or has_gem or has_custom,
+            'ai_key_provider': ai_key_provider,
             'cwd':             str(Path.cwd()),
             'python':          sys.executable,
         }

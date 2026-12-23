@@ -21,9 +21,9 @@ class JobFilterPipeline2:
     The AI scoring prompt injects the content of user_prompt.md as the
     CANDIDATE section, making the profile fully customisable.
 
-    The AI provider (OpenAI, OpenRouter or Gemini), model, and key are resolved
-    through ConfigManager, so switching to a different model or provider
-    requires only a config.json / .env change.
+    The AI provider (OpenAI, OpenRouter, Gemini, or a custom OpenAI-compatible
+    endpoint), model, and key are resolved through ConfigManager, so switching
+    to a different model or provider requires only a config.json / .env change.
     """
 
     # ── Role-agnostic structural filters (not moved to veto.json) ─────────────
@@ -416,11 +416,18 @@ Jobs:
 """
 
         # ── API call (retries transient failures: rate limits, overload, timeouts, bad JSON) ──
+        try:
+            ai_url     = self.cfg.get_ai_url()
+            ai_headers = self.cfg.get_ai_headers()
+        except ValueError as e:  # invalid provider config (e.g. custom without base_url)
+            print(f"AI CONFIG ERROR: {e}")
+            return {}
+
         for attempt in range(1, self.AI_ATTEMPTS + 1):
             try:
                 res = requests.post(
-                    self.cfg.get_ai_url(),
-                    headers=self.cfg.get_ai_headers(),
+                    ai_url,
+                    headers=ai_headers,
                     json={
                         "model":       self.cfg.config["ai"]["model"],
                         "messages":    [{"role": "user", "content": prompt}],
