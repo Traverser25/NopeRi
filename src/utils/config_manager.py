@@ -45,6 +45,10 @@ DEFAULT_CONFIG: dict = {
         "job_age":           2,
         "pages_per_query":   1,
     },
+    "apply": {
+        "delay_seconds":     8,       # base pause between application attempts
+        "jitter_seconds":    4,       # random 0..N seconds added to avoid a fixed cadence
+    },
     "queries": [
         {"keyword": "Node.js backend developer", "location": "Bangalore"},
         {"keyword": "Python Developer",          "location": ""},

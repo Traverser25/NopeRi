@@ -65,7 +65,8 @@ class QuestionnaireAI:
                 pending.append(q)
 
         # Pass 2 — batch AI call for all unknowns (one round-trip)
-        if pending and self._cfg.get_ai_key():
+        skip_ai = bool(self._cfg.config.get("questionnaire", {}).get("skip_ai", False))
+        if pending and not skip_ai and self._cfg.get_ai_key():
             ai_answers = self._ai_batch(pending, job)
             for q in pending:
                 qid   = q["questionId"]

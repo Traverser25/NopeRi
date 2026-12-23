@@ -15,6 +15,7 @@
 import argparse
 import csv
 import os
+import random
 import sys
 import time
 from datetime import datetime, timezone
@@ -381,6 +382,17 @@ def _fetch_jobs(jc: NaukriJobClient, config: dict) -> list:
 # Core agent
 # ──────────────────────────────────────────────────────────────────────────────
 
+def _apply_pause(config: dict) -> float:
+    """Seconds to wait between application attempts: base delay + random jitter."""
+    apply_cfg = config.get("apply", {}) or {}
+    try:
+        base   = float(apply_cfg.get("delay_seconds", 8))
+        jitter = float(apply_cfg.get("jitter_seconds", 4))
+    except (TypeError, ValueError):
+        base, jitter = 8.0, 4.0
+    return max(0.0, base) + random.uniform(0, max(0.0, jitter))
+
+
 def run_agent(cfg: ConfigManager, db: AppliedJobsDB) -> dict:
     """
     Full search → score → apply pipeline.
@@ -436,16 +448,21 @@ def run_agent(cfg: ConfigManager, db: AppliedJobsDB) -> dict:
         allow     = {j.job_id for j in jobs}
 
     # ── Questionnaire AI ──────────────────────────────────────────────────────
+    # Always construct it: cache + common_qa are still used when skip_ai is true.
     _qa = None
-    if not config.get("questionnaire", {}).get("skip_ai", False):
-        try:
-            from src.client.questionnaire_ai import QuestionnaireAI
-            _qa = QuestionnaireAI(cfg)
-        except Exception as e:
-            print(f"  {Fore.YELLOW}Questionnaire AI unavailable: {e}{Style.RESET_ALL}")
+    try:
+        from src.client.questionnaire_ai import QuestionnaireAI
+        _qa = QuestionnaireAI(cfg)
+    except Exception as e:
+        print(f"  {Fore.YELLOW}Questionnaire AI unavailable: {e}{Style.RESET_ALL}")
 
     # ── Apply loop ─────────────────────────────────────────────────────────────
     allowed    = [j for j in jobs if j.job_id in allow]
+    max_apps   = int(config.get("ai", {}).get("daily_apply_limit", 50) or 0)
+    if max_apps > 0 and len(allowed) > max_apps:
+        print(f"  {Fore.YELLOW}Capping applications this run to daily_apply_limit={max_apps} "
+              f"({len(allowed)} eligible).{Style.RESET_ALL}")
+        allowed = allowed[:max_apps]
     applied    = 0
     skip_ext   = 0
     skip_dup   = 0
@@ -528,7 +545,9 @@ def run_agent(cfg: ConfigManager, db: AppliedJobsDB) -> dict:
             if tg_on and alerts.get("on_failure", True):
                 alert_failed(job.title, job.company, str(e))
 
-        time.sleep(3)
+        pause = _apply_pause(config)
+        if pause:
+            time.sleep(pause)
 
     # ── Summary ───────────────────────────────────────────────────────────────
     stats = {
